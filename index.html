@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Secure entry</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#edf2f3;--ink:#12242e;--soft:#5b7079;--line:#c6d5d8;--key:#0f7c78}
+:root.dark{color-scheme:dark;--bg:#0d1b22;--ink:#e8f0f2;--soft:#8fa6ae;--line:#263c46;--key:#4fc7bd}
+*{box-sizing:border-box;margin:0}
+body{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;padding:28px;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;text-align:center}
+svg{width:min(56vw,220px);fill:none;stroke-linecap:round;stroke-width:5}
+circle{stroke:var(--line);transform-origin:center;transform:rotate(-90deg);transition:stroke .5s}
+.spin circle{animation:turn var(--t) linear infinite}
+@keyframes turn{to{transform:rotate(270deg)}}
+.lock circle{stroke:var(--key)}
+path{stroke:var(--key);stroke-width:6;opacity:0;transition:opacity .4s .3s}
+.lock path{opacity:1}
+h1{font-size:26px;font-weight:600;letter-spacing:-.02em}
+p{color:var(--soft);max-width:30ch}
+#ts{min-height:66px}
+button{display:none;border:0;border-radius:12px;padding:14px 32px;background:var(--key);color:var(--bg);font:600 16px Figtree,system-ui,sans-serif}
+small{color:var(--soft);font-size:12px;max-width:34ch}
+@media(prefers-reduced-motion:reduce){.spin circle{animation:none}}
+</style>
+</head>
+<body>
+<svg id="dial" class="spin" viewBox="0 0 200 200" aria-hidden="true">
+  <circle cx="100" cy="100" r="92" style="--t:9s" stroke-dasharray="520 58"/>
+  <circle cx="100" cy="100" r="76" style="--t:6s" stroke-dasharray="420 58"/>
+  <circle cx="100" cy="100" r="60" style="--t:4s" stroke-dasharray="319 58"/>
+  <circle cx="100" cy="100" r="44" style="--t:3s" stroke-dasharray="218 58"/>
+  <path d="M82 101l13 13 25-27"/>
+</svg>
+<h1 id="title">One person, one entry</h1>
+<p id="note" role="status">Hold on while we open the door.</p>
+<div id="ts"></div>
+<button id="btn" type="button"></button>
+<small>This device and connection are checked to stop duplicate accounts.</small>
+
+<script>
+const tg = window.Telegram && Telegram.WebApp;
+const q = new URLSearchParams(location.search);
+const hook = q.get("h") || "", nonce = q.get("n") || "", siteKey = q.get("k") || "";
+const $ = id => document.getElementById(id);
+if (tg) { tg.ready(); tg.expand(); }
+if (tg && tg.colorScheme === "dark") document.documentElement.classList.add("dark");
+
+function show(title, note, label, action) {
+  $("title").textContent = title;
+  $("note").textContent = note;
+  $("btn").style.display = label ? "block" : "none";
+  if (label) { $("btn").textContent = label; $("btn").onclick = action; }
+}
+function fail(title, note) {
+  $("dial").classList.remove("spin");
+  show(title, note, "Try again", () => location.reload());
+}
+
+const idb = (mode, fn) => new Promise(done => {
+  try {
+    const open = indexedDB.open("entry", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("s");
+    open.onerror = () => done(null);
+    open.onsuccess = () => {
+      const req = fn(open.result.transaction("s", mode).objectStore("s"));
+      req.onsuccess = () => done(req.result);
+      req.onerror = () => done(null);
+    };
+  } catch (e) { done(null); }
+});
+
+async function deviceId() {
+  let id = null;
+  try { id = localStorage.getItem("did"); } catch (e) {}
+  id = id || await idb("readonly", s => s.get("did"));
+  id = id || (document.cookie.match(/did=([a-f0-9]{32})/) || [])[1];
+  id = id || [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, "0")).join("");
+  try { localStorage.setItem("did", id); } catch (e) {}
+  await idb("readwrite", s => s.put(id, "did"));
+  document.cookie = "did=" + id + ";max-age=31536000;path=/;SameSite=None;Secure";
+  return id;
+}
+
+function gpu() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl");
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    return gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER);
+  } catch (e) { return ""; }
+}
+
+async function fingerprint() {
+  const c = document.createElement("canvas"), x = c.getContext("2d");
+  x.font = "18px serif"; x.fillStyle = "#0f7c78"; x.fillText("entry-check 😀 Ww@#", 2, 22);
+  const raw = JSON.stringify([c.toDataURL(), gpu(), screen.width, screen.height, screen.colorDepth,
+    devicePixelRatio, navigator.hardwareConcurrency, navigator.deviceMemory, navigator.languages,
+    Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.maxTouchPoints, navigator.userAgent]);
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
+  return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
+}
+
+function emulated() {
+  return Boolean(navigator.webdriver) ||
+    /swiftshader|llvmpipe|virtualbox|vmware|emulator|genymotion/i.test(gpu()) ||
+    (/android|ios/.test(tg.platform) && !navigator.maxTouchPoints);
+}
+
+async function send(token) {
+  show("Almost there", "Sending your check securely.");
+  try {
+    const res = await fetch(hook, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        init: tg.initData, nonce, token, platform: tg.platform,
+        device: await deviceId(), fp: await fingerprint(), emulator: emulated()
+      })
+    });
+    if (!res.ok) throw new Error(res.status);
+    $("dial").classList.replace("spin", "lock");
+    $("ts").style.display = "none";
+    show("Check sent", "Your result is waiting in the chat.", "Back to chat", () => tg.close());
+    if (tg.HapticFeedback) tg.HapticFeedback.notificationOccurred("success");
+  } catch (e) {
+    fail("That didn’t go through", "Check your internet connection, then try again.");
+  }
+}
+
+function startCheck() {
+  turnstile.render("#ts", {
+    sitekey: siteKey, cData: nonce, action: "entry",
+    theme: tg.colorScheme === "dark" ? "dark" : "light",
+    callback: send,
+    "error-callback": () => fail("The check didn’t finish", "Try again in a moment.")
+  });
+}
+
+if (!tg || !tg.initData || !hook.startsWith("https://api.telebotcreator.com/new-webhook?")) {
+  fail("Open this from the bot", "Use the Verify button in your chat.");
+  $("btn").style.display = "none";
+} else {
+  const s = document.createElement("script");
+  s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=startCheck&render=explicit";
+  s.onerror = () => fail("The check didn’t load", "Check your internet connection, then try again.");
+  document.head.appendChild(s);
+}
+</script>
+</body>
+</html>
