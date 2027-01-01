@@ -142,6 +142,9 @@ function startCheck() {
 if (!tg || !tg.initData || !hook.startsWith("https://api.telebotcreator.com/new-webhook?")) {
   fail("Open this from the bot", "Use the Verify button in your chat.");
   $("btn").style.display = "none";
+} else if (!siteKey) {
+  $("ts").style.display = "none";
+  send("");
 } else {
   const s = document.createElement("script");
   s.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?onload=startCheck&render=explicit";
