@@ -93,16 +93,6 @@ function gpu() {
   } catch (e) { return ""; }
 }
 
-async function fingerprint() {
-  const c = document.createElement("canvas"), x = c.getContext("2d");
-  x.font = "18px serif"; x.fillStyle = "#0f7c78"; x.fillText("entry-check 😀 Ww@#", 2, 22);
-  const raw = JSON.stringify([c.toDataURL(), gpu(), screen.width, screen.height, screen.colorDepth,
-    devicePixelRatio, navigator.hardwareConcurrency, navigator.deviceMemory, navigator.languages,
-    Intl.DateTimeFormat().resolvedOptions().timeZone, navigator.maxTouchPoints, navigator.userAgent]);
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(raw));
-  return [...new Uint8Array(hash)].map(b => b.toString(16).padStart(2, "0")).join("").slice(0, 32);
-}
-
 function emulated() {
   return Boolean(navigator.webdriver) ||
     /swiftshader|llvmpipe|virtualbox|vmware|emulator|genymotion/i.test(gpu()) ||
@@ -117,7 +107,7 @@ async function send(token) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         init: tg.initData, nonce, token, platform: tg.platform,
-        device: await deviceId(), fp: await fingerprint(), emulator: emulated()
+        device: await deviceId(), emulator: emulated()
       })
     });
     if (!res.ok) throw new Error(res.status);
